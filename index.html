@@ -55,20 +55,35 @@ section{width:100%;height:clamp(410px,62svh,650px)}
 .pill{padding:10px 16px}
 small{letter-spacing:1px}
 }
+
+#layers{margin:20px 0}
+#layers button{display:flex;align-items:center;gap:14px;border-bottom:1px solid #dfceab;width:100%;padding:10px 0;text-align:left}
+#layers button:before,.pin{background:var(--tone);box-shadow:0 0 12px var(--tone)}
+#layers button:before{content:'';width:11px;height:11px;border-radius:50%;border:1px solid #0002}
+#layers button:after{content:'›';margin-left:auto}
+#layers button:hover{background:#fffef9}
+.pin{width:16px;height:16px;border:2px solid white;outline:1px solid #85663288;outline-offset:3px}
+.pin:after{content:'';position:absolute;inset:-9px}
+.pin:hover,.pin.chosen{outline:2px solid #82591c;outline-offset:5px}
+dialog{max-width:min(420px,90vw);border:1px solid #d1ac6b;padding:25px;background:#fffbef;color:inherit;border-radius:18px}
+dialog::backdrop{background:#34220955}
+dialog button{float:right;font-size:24px}
+@media(max-width:950px){#layers{order:3;width:100%}}
 </style>
 <header><a class="brand" href="./">Светозаръ-Адидэв</a>
 <nav><a href="#model">3D-модель</a><a href="#diagnostika">Диагностика</a><a href="#klub">Клуб</a><a href="#obo-mne">Обо мне</a><a href="#praktiki">Практики</a><a href="#kontakty">Контакты</a></nav></header>
 <main id="model">
 <aside><small>Светозаръ-Адидэв · Духовный проводник</small>
-<h1>Что мне мешает?</h1>
-<p class="intro">Выбери тему и посмотри, как я объясняю её в своей практике.</p>
-<div id="topics"></div>
-<div class="actions"><a class="pill primary" href="#diagnostika">Диагностика</a><a class="pill" href="#klub">О клубе</a></div></aside>
+<h1>Карта поля</h1><div id="layers"></div><div class="actions"><a class="pill primary" href="#diagnostika">Диагностика</a><a class="pill" href="#klub">О клубе</a></div></aside>
 <section>
 <canvas aria-label="Фигура человека в золотом поле. Для поворота потяни в сторону."></canvas>
-<div class="controls"><button aria-label="Повернуть влево">←</button><button id="reset">Все темы</button><button aria-label="Повернуть вправо">→</button><button aria-label="Уменьшить">−</button><button aria-label="Увеличить">+</button></div>
+<div class="controls"><button aria-label="Повернуть влево">←</button><button id="reset">Сбросить</button><button aria-label="Повернуть вправо">→</button><button aria-label="Уменьшить">−</button><button aria-label="Увеличить">+</button></div>
 </section></main>
-<article id="diagnostika"><small>Личный разбор</small><h2>Энергетическая диагностика</h2>
+<dialog><form method="dialog"><button aria-label="Закрыть">×</button></form><h3></h3><p></p></dialog>
+<article><h2>Что мне мешает?</h2>
+<p class="intro">Выбери тему и посмотри, как я объясняю её в своей практике.</p>
+<div id="topics"></div>
+</article><article id="diagnostika"><small>Личный разбор</small><h2>Энергетическая диагностика</h2>
 <p>Напиши, какой вопрос тебя волнует. В первом сообщении фотография не нужна. Обсудим формат и договоримся, как передать снимок. Сначала я поделюсь своим видением письменно, затем мы созвонимся и разберём твои вопросы.</p>
 <p>Это моё личное духовное видение. По фотографии нельзя диагностировать заболевание. Практика не заменяет медицинскую помощь.</p>
 <a href="https://t.me/SvetozarAdidev">Записаться на диагностику в Telegram</a></article>
@@ -91,21 +106,50 @@ const rows=themes.map(([key,question,title,text],i)=>{
  row.className='topic'
  row.innerHTML='<button>'+question+'</button><div hidden><h3>'+title+'</h3><p>'+text+'</p></div>'
  document.querySelector('#topics').append(row)
- const pin=document.createElement('button')
+ row.firstChild.onclick=()=>choose(i===selected?-1:i)
+ return {row}
+})
+const layers = [
+ ['Тело','#ffe3aa','В центре модели находится фигура человека. Тема посвящена телесным ощущениям, движению и дыханию.'],
+ ['Флюид','#ffae63','Ближайшая к телу оболочка. Здесь можно исследовать образ текучести и внутреннего ритма.'],
+ ['Сортировочный слой I','#ff878c','Первый из двух уровней сортировки впечатлений. Тема посвящена тому, что привлекает наше внимание.'],
+ ['Сортировочный слой II','#ed88dc','Второй уровень сортировки. Здесь рассматриваются связи новых впечатлений с прошлым опытом.'],
+ ['Слой травм','#be9aff','Тема посвящена воспоминаниям о трудных событиях и тому, какие чувства они вызывают сегодня.'],
+ ['Психосоматический слой','#819fff','Связь эмоций и телесных ощущений. Например, как меняется дыхание в момент волнения.'],
+ ['Кармический слой','#56cbff','В этой модели так обозначена тема повторяющихся жизненных сюжетов и привычных решений.'],
+ ['Слой выживания','#56f0da','Тема безопасности, защитных реакций и поиска опоры в ситуации неопределённости.'],
+ ['Слой Высшего Я','#f4ca87','Внешняя оболочка модели посвящена личным ценностям, смыслу и ощущению целостности.']
+]
+
+const dialog=document.querySelector('dialog')
+const shells=layers.map(([name,color,description],i)=>{
+ const item=document.createElement('button'),pin=document.createElement('button')
+ item.textContent=name
  pin.className='pin'
- pin.title=question
- pin.setAttribute('aria-label',question)
+ pin.title=name
+ pin.setAttribute('aria-label',name)
+ document.querySelector('#layers').append(item)
  canvas.after(pin)
- for(const button of [pin,row.firstChild]){
-  button.onmouseenter=()=>{hover=i;draw()}
-  button.onmouseleave=()=>{hover=-1;draw()}
+ for(const button of [item,pin]){
+  button.style.setProperty('--tone',color)
+  button.onpointerenter=button.onfocus=()=>{hover=i;draw()}
+  button.onpointerleave=button.onblur=()=>{hover=-1;draw()}
   button.onclick=()=>{
-   choose(i===selected?-1:i)
-   if(innerWidth<=950 && selected===i)row.scrollIntoView({block:'nearest'})
+   dialog.querySelector('h3').textContent=name
+   dialog.querySelector('p').textContent=description
+   dialog.showModal()
   }
  }
- return {row,pin}
+ const points=[]
+ const radius=.34+i*.047, height=.665+i*.036
+ for(let j=0;i && j<1200+i*180;j++){
+  const y=Math.random()*2-1, angle=Math.random()*Math.PI*2
+  const r=Math.sqrt(1-y*y)*radius*(1+.025*Math.random())
+  points.push([r*Math.cos(angle),height*y,r*Math.sin(angle)*.74])
+ }
+ return {item,pin,points,radius,height,color}
 })
+
 function choose(i){
  const url=new URL(location.href)
  url.hash=''
@@ -222,29 +266,27 @@ function draw(){
  glow.addColorStop(1,'#fff8d900')
  ctx.fillStyle=glow
  ctx.fillRect(-1,-1,2,2)
- for(let i=0;i<7;i++){
-  orbit(0,0,.4+.045*i,.73+i*.035,0,'#b78431a0')
- }
- for(let i=0;i<48;i++){
-  const a=angle+i*Math.PI/48
-  orbit(0,0,.55+.15*Math.sin(3*a),.87,.55*Math.cos(a),'#c998372a')
- }
- for(let i=0;i<1800;i++){
-  const a=i*2.4,r=.6+.4*Math.sin(i*71)**2
-  ctx.fillStyle=i%6?'#c58a2966':'#ab711dd0'
-  const size=i%6?.003:.007
-  ctx.fillRect(.72*r*Math.cos(a+angle),.96*r*Math.sin(a+angle),size,size)
- }
+ const cos=Math.cos(angle),sin=Math.sin(angle)
+ shells.forEach(({points,color,radius,height,pin},i)=>{
+  const width=radius*Math.hypot(cos,.74*sin)
+  const active=hover===i
+  if(i){
+   orbit(0,0,width,height,0,color,active?.008:.003)
+   ctx.fillStyle=color
+   ctx.globalAlpha=active?1:hover>0?.22:.65
+   const size=(active?2.3:1.35)/scale
+   for(const [x,y,z] of points)ctx.fillRect(x*cos-z*sin,y,size,size)
+   ctx.globalAlpha=1
+  }
+  const a=[-.45,.24,-.58,.72,-.18,-.92,.43,-.38,.99][i]
+  const dx=i?Math.cos(a)*width*scale*(i%2?1:-1):0
+  pin.style.left=Math.max(19,Math.min(w-19,w/2+dx))+'px'
+  pin.style.top=Math.max(19,Math.min(h-19,h/2+Math.sin(a)*height*scale))+'px'
+  pin.classList.toggle('chosen',active)
+ })
  if(selected===1)effect()
  figure()
  if(selected!==1)effect()
- rows.forEach(({pin},i)=>{
-  pin.style.left=Math.max(19,Math.min(w-19,w/2+themes[i][4]*scale))+'px'
-  pin.style.top=Math.max(19,Math.min(h-19,h/2+themes[i][5]*scale))+'px'
-  pin.classList.toggle('chosen',selected===i||hover===i)
-  pin.classList.toggle('dim',selected>=0&&selected!==i)
-  pin.textContent=selected===i?'−':'+'
- })
 }
 new ResizeObserver(()=>{
  canvas.width=canvas.clientWidth*Math.min(2,devicePixelRatio)
@@ -273,6 +315,19 @@ right.onclick=()=>{angle+=Math.PI/8;draw()}
 minus.onclick=()=>{zoom=Math.max(.7,zoom-.15);draw()}
 plus.onclick=()=>{zoom=Math.min(1.5,zoom+.15);draw()}
 reset.onclick=()=>{angle=0;zoom=1;choose(-1)}
+let lastFrame=0
+const motion=matchMedia('(prefers-reduced-motion: reduce)')
+function rotate(time){
+ if(time-lastFrame>65){
+  if(!canvas.matches(":hover")&&!motion.matches&&!drag&&hover<0&&!dialog.open&&selected<0&&canvas.getBoundingClientRect().bottom>0){
+   angle+=Math.min(120,time-lastFrame)*.00015
+   draw()
+  }
+  lastFrame=time
+ }
+ requestAnimationFrame(rotate)
+}
+requestAnimationFrame(rotate)
 window.onpopstate=sync
 sync()
 </script>
