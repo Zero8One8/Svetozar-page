@@ -69,7 +69,7 @@ dialog{max-width:min(420px,90vw);border:1px solid #d1ac6b;padding:25px;backgroun
 dialog::backdrop{background:#34220955}
 dialog button{float:right;font-size:24px}
 @media(max-width:950px){#layers{order:3;width:100%}}
-section:before{content:"";position:absolute;inset:0 0 72px;pointer-events:none;background:radial-gradient(ellipse var(--field-x,40%) var(--field-y,49%) at 50% 50%,#f8f4ff 0%,#e2d9fc 38%,#c3b0ea 78%,#ad96dc 96%,#947cbd 99%,#dfc88e 99.65%,#fffaf000 100%)}
+section:before{content:"";position:absolute;inset:0 0 72px;pointer-events:none;background:radial-gradient(ellipse var(--field-x,40%) var(--field-y,49%) at 50% 50%,#46435f 0%,#353454 45%,#292948 76%,#24263f 97%,#535479 99%,#d1ad72 99.7%,transparent 100%)}
 .controls{gap:6px}
 .controls button{padding:7px 11px}
 #play{min-width:40px}
@@ -201,52 +201,36 @@ function sculpt(){
  }
  return {positions,normals,triangles}
 }
-// An ellipse repeats every half turn. Spread eight planes over 180 degrees
-// at mid-cycle, then ease them back onto the original axis.
+// Each shell has a fixed angular slot. Its glowing region and hit target
+// travel together, independently of the perspective on the human figure.
+function sector(i){
+ return angle-startAngle+(i-1)*Math.PI/4-Math.PI/2
+}
 function shellPose(i){
  const {radius,height}=shells[i]
  const spread=.5-.5*Math.cos(angle-startAngle)
- const yaw=angle+(i-4.5)*Math.PI/8*spread
- const width=radius+(.654-radius)*spread
- const depth=width*(.78-.33*spread)
- return {yaw,width,depth,spread,height:height+(.933-height)*spread}
+ const yaw=angle+(i-1)*Math.PI/4
+ return {yaw,width:radius,height,depth:radius*(.88-.08*spread*(1+.45*Math.sin(2*sector(i))))}
 }
-function threadPoint(radius,height,phase,a){
- const y=.42*Math.sin(a+phase)+.18*Math.cos(phase)
- const r=radius*Math.sqrt(1-y*y)
- return [r*Math.cos(a),height*y,.78*r*Math.sin(a)]
-}
-function drawThreads(front){
+function drawMist(i,color){
+ const center=sector(i)
  ctx.save()
- shells.forEach(({color},i)=>{
-  const {yaw,width:radius,height,depth:rz}=shellPose(i)
-  const cos=Math.cos(yaw),sin=Math.sin(yaw)
-  if(!i)return
-  ctx.strokeStyle=color
-  ctx.lineWidth=.004
-  ctx.globalAlpha=front ? .41 : .14
+ ctx.globalCompositeOperation='lighter'
+ ctx.strokeStyle=color
+ for(let line=0;line<38;line++){
+  const f=line/38-.5
+  ctx.lineWidth=.033
+  ctx.globalAlpha=.016
   ctx.beginPath()
-  let connected=false
-  for(let step=0;step<=160;step++){
-   const a=step*Math.PI/80
-   const [x,y,rawZ]=threadPoint(radius,height,i*.73,a)
-   const z=rawZ*rz/(radius*.78)
-   const depth=z*cos-x*sin
-   if((depth>=0)!==front){
-    connected=false
-    continue
-   }
-   const px=x*cos+z*sin
-   if(connected)ctx.lineTo(px,-y)
-   else ctx.moveTo(px,-y)
-   connected=true
-   if(Math.cos(a-flow-Math.hypot(x,y,z)*4)>.998){
-    ctx.fillStyle='white'
-    ctx.fillRect(px-.005,-y-.005,.01,.01)
-   }
+  for(let j=0;j<=50;j++){
+   const t=j/50
+   const a=center+(t-.5)*1.12
+   const bend=5*t+flow+i+f*1.8
+   const r=.74+.11*Math.sin(bend)+.045*Math.cos(3*bend+f)+f*.22*Math.cos(10*t+i+flow)
+   ctx.lineTo(Math.cos(a)*.69*r,Math.sin(a)*.96*r)
   }
   ctx.stroke()
- })
+ }
  ctx.restore()
 }
 function createScene(){
@@ -264,10 +248,10 @@ function createScene(){
  shader(gl.VERTEX_SHADER,`
  attribute vec3 position,normal;
  uniform vec2 scale;
- uniform float yaw,tilt,pixel,phase;
+ uniform float yaw,tilt,pixel,phase,bearing;
  uniform vec3 dimensions;
  uniform mediump int kind;
- varying float pulse;
+ varying vec2 uv;
  varying vec3 N,eye;
  vec3 spin(vec3 p){
    float c=cos(yaw),s=sin(yaw);
@@ -283,10 +267,12 @@ function createScene(){
    }
    vec3 p=spin(point);
    N=spin(normal/dimensions);
-   pulse=0.;
+   uv=position.xy;
    if(kind==3){
-     float a=atan(position.z/.78,position.x+.00001);
-     pulse=pow(max(0.,cos(a-phase-length(position)*4.)),24.);
+     float a=bearing+uv.x*.57;
+     float r=.705+.285*uv.y;
+     p=vec3(.72*r*cos(a),-.955*r*sin(a),.19*sin(a*2.+phase*.25));
+     p.xy*=1.-p.z/3.5;
    }
    eye=vec3(0.,0.,3.5)-p;
    gl_Position=vec4(scale*p.xy*3.5,-p.z*1.8,eye.z);
@@ -294,10 +280,30 @@ function createScene(){
  }`)
  shader(gl.FRAGMENT_SHADER,`
  precision highp float;
- varying float pulse;
+ varying vec2 uv;
  varying vec3 N,eye;
  uniform mediump int kind;
  uniform vec4 tone;
+ uniform float phase,bearing;
+ float hash(vec2 p){
+   vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
+   q+=dot(q,q.yzx+33.33);
+   return fract((q.x+q.y)*q.z);
+ }
+ float noise(vec2 p){
+   vec2 cell=floor(p),f=fract(p);
+   f=f*f*(3.-2.*f);
+   return mix(mix(hash(cell),hash(cell+vec2(1,0)),f.x),
+              mix(hash(cell+vec2(0,1)),hash(cell+vec2(1,1)),f.x),f.y);
+ }
+ float turbulence(vec2 p){
+   mat2 warp=mat2(1.61,1.23,-1.23,1.61);
+   float v=.54*noise(p);
+   p=warp*p;
+   v+=.27*noise(p);
+   p=warp*p;
+   return v+.135*noise(p)+.055*noise(warp*p);
+ }
  float softbox(vec3 r,vec3 direction,float width){
    return pow(max(0.,dot(r,normalize(direction))),width);
  }
@@ -319,8 +325,18 @@ function createScene(){
    }else{
      float depth=smoothstep(3.0,4.1,eye.z);
      if(kind==3){
-       float fade=mix(1.,.29,depth)*mix(.16,1.,smoothstep(.065,.30,abs(eye.x)));
-       gl_FragColor=vec4(mix(tone.rgb,vec3(1.),.48*pulse),tone.a*fade*(.72+.28*pulse));
+       // Warp open filaments with periodic noise so the flow loops seamlessly.
+       vec2 drift=vec2(cos(phase*.5+bearing),sin(phase*.5+bearing));
+       vec2 q=uv*vec2(1.55,.85)+drift;
+       float bend=turbulence(q+drift*.45)-.5;
+       float curl=turbulence(q*1.7+vec2(bend*1.2,bend*2.4))-.5;
+       float d=uv.y-.12-1.45*bend-.72*curl;
+       float veil=exp(-5.*d*d);
+       float folds=pow(.5+.5*cos(19.*d+curl*6.),5.);
+       float detail=turbulence(vec2(uv.x*4.,d*9.)+drift);
+       float fade=(1.-smoothstep(.14,1.,abs(uv.x)))*(1.-smoothstep(.64,1.,abs(uv.y)));
+       float density=veil*(.32+.74*detail+.42*folds)*fade;
+       gl_FragColor=vec4(mix(tone.rgb,vec3(1.),.36*folds+.16*detail),tone.a*density);
        return;
      }
      depth=mix(1.,.34,depth);
@@ -331,7 +347,7 @@ function createScene(){
  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
  gl.useProgram(program)
  const uniforms={}
- for(const name of ['scale','yaw','phase','dimensions','tilt','kind','tone','pixel'])uniforms[name]=gl.getUniformLocation(program,name)
+ for(const name of ['scale','yaw','phase','bearing','dimensions','tilt','kind','tone','pixel'])uniforms[name]=gl.getUniformLocation(program,name)
  const position=gl.getAttribLocation(program,'position'),normal=gl.getAttribLocation(program,'normal')
  gl.enableVertexAttribArray(position)
  gl.enableVertexAttribArray(normal)
@@ -359,9 +375,16 @@ function createScene(){
   }
  }
  const body=geometry(sculpt())
+ const mistVertices=[],mistFaces=[]
+ for(let j=0;j<=48;j++){
+  for(const y of [-1,1])mistVertices.push(j/24-1,y,0)
+  const k=2*j
+  if(j)mistFaces.push(k-2,k-1,k,k,k-1,k+1)
+ }
+ const mist=geometry({positions:mistVertices,triangles:mistFaces})
  const fields=shells.map(({radius,height,color,points},i)=>{
   if(!i)return null
-  const positions=[],normals=[],triangles=[],curves=[],silk=[]
+  const positions=[],normals=[],triangles=[]
   const depth=radius*.78
   for(let j=0;j<=32;j++){
    const latitude=Math.PI*(j/32-.5)
@@ -374,32 +397,22 @@ function createScene(){
     if(j&&k)triangles.push(t-50,t-49,t,t-50,t,t-1)
    }
   }
-  for(let strand=0;strand<3;strand++){
-   for(let j=0;j<192;j++){
-    for(const step of [j,j+1]){
-     const a=step*Math.PI/96
-     const phase=i*.73+strand*.035
-     curves.push(...threadPoint(radius,height,phase,a))
-     // Curving meridians converge at the tips of the cocoon.
-     const twist=.46*Math.cos(a)+strand*.027
-     silk.push(radius*Math.sin(a)*Math.cos(twist),height*Math.cos(a),depth*Math.sin(a)*Math.sin(twist))
-    }
-   }
-  }
   const rgb=color.match(/\w\w/g).map(x=>parseInt(x,16)/255*.88)
   const skin=geometry({positions,normals,triangles})
-  const meridians=geometry({positions:silk},gl.LINES)
-  const lines=geometry({positions:curves},gl.LINES)
   const dust=geometry({positions:points.flat()},gl.POINTS)
   return ()=>{
    const pose=shellPose(i)
    gl.uniform1f(uniforms.yaw,pose.yaw)
    gl.uniform3f(uniforms.dimensions,pose.width/radius,pose.height/height,pose.depth/depth)
-   const alpha=hover===i?1:hover>0?.18:.62
-   skin(1,rgb,alpha)
-   meridians(3,rgb,alpha*pose.spread*.83)
-   lines(3,rgb,alpha*1.25)
-   dust(2,rgb,alpha*1.05)
+   const alpha=hover===i?1:hover>0?.21:.65
+   skin(1,rgb,alpha*.42)
+   dust(2,rgb,alpha*.77)
+   gl.disable(gl.CULL_FACE)
+   gl.uniform1f(uniforms.bearing,sector(i))
+   gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE,gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
+   mist(3,rgb,alpha*.93)
+   gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
+   gl.enable(gl.CULL_FACE)
   }
  })
  surface.style.cssText='position:absolute;inset:0;pointer-events:none'
@@ -552,9 +565,9 @@ function draw(){
   const width=Math.hypot(radius*cos,rz*sin)
   const active=hover===i
   if(i&&!renderScene){
-   orbit(0,0,width,height,0,color,active?.008:.003)
+   if(active)orbit(0,0,width,height,0,color,.005)
    ctx.fillStyle=color
-   ctx.globalAlpha=active?1:hover>0?.22:.65
+   ctx.globalAlpha=active ? .66 : hover>0 ? .08 : .22
    const size=(active?2.3:1.35)/scale
    for(const [x,y,z] of points){
     const px=(x*radius*cos-z*rz*sin/.78)/shells[i].radius
@@ -562,37 +575,17 @@ function draw(){
    }
    ctx.globalAlpha=1
   }
-  const a=[-.45,.24,-.58,.72,-.18,-.92,.43,-.38,.99][i]
-  let dx=i?Math.cos(a)*width*(i%2?1:-1):0
-  let dy=Math.sin(a)*height
-  if(i&&renderScene){
-   // Project the rim at this latitude, keeping each control on its own shell.
-   let extent=-Infinity
-   const side=i%2?1:-1
-   const ring=radius*Math.cos(a)
-   const y=-dy
-   for(let step=0;step<64;step++){
-    const phase=step*Math.PI/32
-    const x=ring*Math.cos(phase),z=ring*rz/radius*Math.sin(phase)
-    const depth=z*cos-x*sin
-    const perspective=3.5/(3.5-depth*Math.cos(tilt)-y*Math.sin(tilt))
-    const screenX=(x*cos+z*sin)*perspective
-    if(side*screenX>extent){
-     extent=side*screenX
-     dx=screenX
-     dy=(depth*Math.sin(tilt)-y*Math.cos(tilt))*perspective
-    }
-   }
-  }
+  if(i&&!renderScene)drawMist(i,color)
+  const a=sector(i)
+  const dx=i ? .594*Math.cos(a):0
+  const dy=i ? .788*Math.sin(a):-.28
   pin.style.left=Math.max(19,Math.min(w-19,w/2+dx*scale))+'px'
   pin.style.top=Math.max(19,Math.min(h-19,h/2+dy*scale))+'px'
   pin.classList.toggle('chosen',active)
  })
  if(selected===1)effect()
  if(!renderScene){
-  drawThreads(false)
   figure()
-  drawThreads(true)
  }
  if(selected!==1)effect()
 }
