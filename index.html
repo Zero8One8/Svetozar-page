@@ -69,7 +69,7 @@ dialog{max-width:min(420px,90vw);border:1px solid #d1ac6b;padding:25px;backgroun
 dialog::backdrop{background:#34220955}
 dialog button{float:right;font-size:24px}
 @media(max-width:950px){#layers{order:3;width:100%}}
-section:before{content:"";position:absolute;inset:0 0 72px;pointer-events:none;background:radial-gradient(ellipse var(--field-x,40%) var(--field-y,49%) at 50% 50%,#384153 0%,#242f43 48%,#162234 81%,#1d293b 97%,#495363 99%,#d1ac6b 99.65%,#fffaf000 100%)}
+section:before{content:"";position:absolute;inset:0 0 72px;pointer-events:none;background:radial-gradient(ellipse var(--field-x,40%) var(--field-y,49%) at 50% 50%,#f8f4ff 0%,#e2d9fc 38%,#c3b0ea 78%,#ad96dc 96%,#947cbd 99%,#dfc88e 99.65%,#fffaf000 100%)}
 .controls{gap:6px}
 .controls button{padding:7px 11px}
 #play{min-width:40px}
@@ -106,7 +106,8 @@ const themes=[
  ['put','Своей ли жизнью я живу?','Чужие ожидания','Линии расходятся, как возможные пути. Какой из них ты выбрал бы, если бы тебе не пришлось объяснять свой выбор другим?',.43,.55]
 ]
 const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d')
-let angle=-.48,tilt=.095,zoom=1,selected=-1,hover=-1,drag=null
+const startAngle=-.48
+let angle=startAngle,tilt=.095,zoom=1,selected=-1,hover=-1,drag=null
 const rows=themes.map(([key,question,title,text],i)=>{
  const row=document.createElement('div')
  row.className='topic'
@@ -200,6 +201,16 @@ function sculpt(){
  }
  return {positions,normals,triangles}
 }
+// An ellipse repeats every half turn. Spread eight planes over 180 degrees
+// at mid-cycle, then ease them back onto the original axis.
+function shellPose(i){
+ const {radius,height}=shells[i]
+ const spread=.5-.5*Math.cos(angle-startAngle)
+ const yaw=angle+(i-4.5)*Math.PI/8*spread
+ const width=radius+(.654-radius)*spread
+ const depth=width*(.78-.33*spread)
+ return {yaw,width,depth,spread,height:height+(.933-height)*spread}
+}
 function threadPoint(radius,height,phase,a){
  const y=.42*Math.sin(a+phase)+.18*Math.cos(phase)
  const r=radius*Math.sqrt(1-y*y)
@@ -207,17 +218,19 @@ function threadPoint(radius,height,phase,a){
 }
 function drawThreads(front){
  ctx.save()
- const cos=Math.cos(angle),sin=Math.sin(angle)
- shells.forEach(({radius,height,color},i)=>{
+ shells.forEach(({color},i)=>{
+  const {yaw,width:radius,height,depth:rz}=shellPose(i)
+  const cos=Math.cos(yaw),sin=Math.sin(yaw)
   if(!i)return
   ctx.strokeStyle=color
   ctx.lineWidth=.004
-  ctx.globalAlpha=front ? .72 : .3
+  ctx.globalAlpha=front ? .41 : .14
   ctx.beginPath()
   let connected=false
   for(let step=0;step<=160;step++){
    const a=step*Math.PI/80
-   const [x,y,z]=threadPoint(radius,height,i*.73,a)
+   const [x,y,rawZ]=threadPoint(radius,height,i*.73,a)
+   const z=rawZ*rz/(radius*.78)
    const depth=z*cos-x*sin
    if((depth>=0)!==front){
     connected=false
@@ -252,6 +265,7 @@ function createScene(){
  attribute vec3 position,normal;
  uniform vec2 scale;
  uniform float yaw,tilt,pixel,phase;
+ uniform vec3 dimensions;
  uniform mediump int kind;
  varying float pulse;
  varying vec3 N,eye;
@@ -261,11 +275,17 @@ function createScene(){
    return vec3(c*p.x+s*p.z,cos(tilt)*p.y-sin(tilt)*z,sin(tilt)*p.y+cos(tilt)*z);
  }
  void main(){
-   vec3 p=spin(position);
-   N=spin(normal);
+   vec3 point=position*dimensions;
+   if(kind==0){
+     float chest=smoothstep(.06,.28,point.y)*(1.-smoothstep(.36,.49,point.y));
+     chest*=1.-smoothstep(.10,.18,abs(point.x));
+     point.z+=.004*chest*sin(phase*3.);
+   }
+   vec3 p=spin(point);
+   N=spin(normal/dimensions);
    pulse=0.;
    if(kind==3){
-     float a=atan(position.z/.78,position.x);
+     float a=atan(position.z/.78,position.x+.00001);
      pulse=pow(max(0.,cos(a-phase-length(position)*4.)),24.);
    }
    eye=vec3(0.,0.,3.5)-p;
@@ -287,19 +307,20 @@ function createScene(){
    if(kind==0){
      vec3 r=reflect(-v,n);
      float diffuse=dot(n,normalize(vec3(-.6,.85,.55)));
-     float light=smoothstep(-.92,.98,diffuse+.15*n.y);
-     vec3 pearl=mix(vec3(.23,.25,.32),vec3(.99,.96,.89),light);
-     pearl+=vec3(.14,.16,.19)*softbox(r,vec3(-.65,.7,.4),9.);
-     pearl+=vec3(.34,.28,.19)*softbox(r,vec3(.9,.1,-.4),8.);
-     pearl=mix(pearl,vec3(.095,.13,.20),smoothstep(.5,.98,edge));
+     float light=smoothstep(-.92,1.08,diffuse+.14*n.y);
+     vec3 pearl=mix(vec3(.21,.19,.34),vec3(.99,.95,.86),light);
+     pearl+=vec3(.14,.13,.18)*softbox(r,vec3(-.65,.7,.4),14.);
+     pearl+=vec3(.52,.39,.21)*softbox(r,vec3(.9,.1,-.4),6.);
+     pearl+=vec3(.14,.12,.22)*softbox(r,vec3(-.8,-.5,-.3),8.);
+     pearl=mix(pearl,vec3(.17,.13,.29),smoothstep(.53,1.,edge));
      gl_FragColor=vec4(pearl,1.);
    }else if(kind==1){
      gl_FragColor=vec4(tone.rgb,tone.a*(.018+.94*pow(edge,7.)));
    }else{
      float depth=smoothstep(3.0,4.1,eye.z);
      if(kind==3){
-       float alpha=mix(.72,.23,depth);
-       gl_FragColor=vec4(mix(tone.rgb,vec3(1.),pulse),tone.a*(alpha+pulse*.65));
+       float fade=mix(1.,.29,depth)*mix(.16,1.,smoothstep(.065,.30,abs(eye.x)));
+       gl_FragColor=vec4(mix(tone.rgb,vec3(1.),.48*pulse),tone.a*fade*(.72+.28*pulse));
        return;
      }
      depth=mix(1.,.34,depth);
@@ -310,7 +331,7 @@ function createScene(){
  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
  gl.useProgram(program)
  const uniforms={}
- for(const name of ['scale','yaw','phase','tilt','kind','tone','pixel'])uniforms[name]=gl.getUniformLocation(program,name)
+ for(const name of ['scale','yaw','phase','dimensions','tilt','kind','tone','pixel'])uniforms[name]=gl.getUniformLocation(program,name)
  const position=gl.getAttribLocation(program,'position'),normal=gl.getAttribLocation(program,'normal')
  gl.enableVertexAttribArray(position)
  gl.enableVertexAttribArray(normal)
@@ -340,7 +361,7 @@ function createScene(){
  const body=geometry(sculpt())
  const fields=shells.map(({radius,height,color,points},i)=>{
   if(!i)return null
-  const positions=[],normals=[],triangles=[],curves=[]
+  const positions=[],normals=[],triangles=[],curves=[],silk=[]
   const depth=radius*.78
   for(let j=0;j<=32;j++){
    const latitude=Math.PI*(j/32-.5)
@@ -357,19 +378,27 @@ function createScene(){
    for(let j=0;j<192;j++){
     for(const step of [j,j+1]){
      const a=step*Math.PI/96
-     const phase=i*.73+strand*.014
+     const phase=i*.73+strand*.035
      curves.push(...threadPoint(radius,height,phase,a))
+     // Curving meridians converge at the tips of the cocoon.
+     const twist=.46*Math.cos(a)+strand*.027
+     silk.push(radius*Math.sin(a)*Math.cos(twist),height*Math.cos(a),depth*Math.sin(a)*Math.sin(twist))
     }
    }
   }
-  const rgb=color.match(/\w\w/g).map(x=>parseInt(x,16)/255)
+  const rgb=color.match(/\w\w/g).map(x=>parseInt(x,16)/255*.88)
   const skin=geometry({positions,normals,triangles})
+  const meridians=geometry({positions:silk},gl.LINES)
   const lines=geometry({positions:curves},gl.LINES)
   const dust=geometry({positions:points.flat()},gl.POINTS)
   return ()=>{
+   const pose=shellPose(i)
+   gl.uniform1f(uniforms.yaw,pose.yaw)
+   gl.uniform3f(uniforms.dimensions,pose.width/radius,pose.height/height,pose.depth/depth)
    const alpha=hover===i?1:hover>0?.18:.62
    skin(1,rgb,alpha)
-   lines(3,rgb,alpha)
+   meridians(3,rgb,alpha*pose.spread*.83)
+   lines(3,rgb,alpha*1.25)
    dust(2,rgb,alpha*1.05)
   }
  })
@@ -404,6 +433,7 @@ function createScene(){
   gl.uniform1f(uniforms.yaw,angle)
   gl.uniform1f(uniforms.phase,flow)
   gl.uniform1f(uniforms.tilt,tilt)
+  gl.uniform3f(uniforms.dimensions,1,1,1)
   body(0,[1,1,1],1)
   gl.depthMask(false)
   gl.enable(gl.CULL_FACE)
@@ -494,7 +524,9 @@ function effect(){
  }
  ctx.shadowBlur=0
 }
+let flow=0
 function draw(){
+ flow=(angle-startAngle)*4
  const w=canvas.clientWidth,h=canvas.clientHeight
  if(!w||!h)return
  const ratio=Math.min(2,devicePixelRatio)
@@ -514,16 +546,20 @@ function draw(){
  ctx.fillStyle=glow
  ctx.fillRect(-1,-1,2,2)
  }
- const cos=Math.cos(angle),sin=Math.sin(angle)
- shells.forEach(({points,color,radius,height,pin},i)=>{
-  const width=radius*Math.hypot(cos,.74*sin)
+ shells.forEach(({points,color,pin},i)=>{
+  const {yaw,width:radius,height,depth:rz}=shellPose(i)
+  const cos=Math.cos(yaw),sin=Math.sin(yaw)
+  const width=Math.hypot(radius*cos,rz*sin)
   const active=hover===i
   if(i&&!renderScene){
    orbit(0,0,width,height,0,color,active?.008:.003)
    ctx.fillStyle=color
    ctx.globalAlpha=active?1:hover>0?.22:.65
    const size=(active?2.3:1.35)/scale
-   for(const [x,y,z] of points)ctx.fillRect(x*cos-z*sin,y,size,size)
+   for(const [x,y,z] of points){
+    const px=(x*radius*cos-z*rz*sin/.78)/shells[i].radius
+    ctx.fillRect(px,y*height/shells[i].height,size,size)
+   }
    ctx.globalAlpha=1
   }
   const a=[-.45,.24,-.58,.72,-.18,-.92,.43,-.38,.99][i]
@@ -537,7 +573,7 @@ function draw(){
    const y=-dy
    for(let step=0;step<64;step++){
     const phase=step*Math.PI/32
-    const x=ring*Math.cos(phase),z=ring*.78*Math.sin(phase)
+    const x=ring*Math.cos(phase),z=ring*rz/radius*Math.sin(phase)
     const depth=z*cos-x*sin
     const perspective=3.5/(3.5-depth*Math.cos(tilt)-y*Math.sin(tilt))
     const screenX=(x*cos+z*sin)*perspective
@@ -587,8 +623,8 @@ left.onclick=()=>{angle-=Math.PI/8;draw()}
 right.onclick=()=>{angle+=Math.PI/8;draw()}
 minus.onclick=()=>{zoom=Math.max(.7,zoom-.15);draw()}
 plus.onclick=()=>{zoom=Math.min(1.5,zoom+.15);draw()}
-reset.onclick=()=>{angle=-.48;tilt=.095;flow=0;zoom=1;choose(-1)}
-let lastFrame=0,flow=0
+reset.onclick=()=>{angle=startAngle;tilt=.095;zoom=1;choose(-1)}
+let lastFrame=0
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
 let paused=motion.matches
 function updatePlay(){
@@ -605,7 +641,7 @@ function rotate(time){
  if(!paused&&!drag&&!dialog.open&&visible&&!document.hidden){
   const turn=2*Math.PI
   angle=(angle+elapsed*turn/60000)%turn
-  flow=(flow+elapsed*turn/15000)%turn
+
   draw()
  }
  requestAnimationFrame(rotate)
