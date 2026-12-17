@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Светозар · Карта поля</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#070d1a;color:#f7f5ec;font:16px system-ui}
+header,main,nav,button,footer{display:flex;align-items:center}
+header{height:78px;border-bottom:1px solid #ffffff1c;padding:0 5vw;justify-content:space-between}
+strong{font:23px Georgia;letter-spacing:4px}
+strong:before{content:"✺";color:#ffce87;font-size:32px;vertical-align:middle;margin-right:12px}
+button{background:none;color:inherit;font:inherit;border:1px solid #ffffff30;border-radius:40px;padding:10px 17px;cursor:pointer;justify-content:center}
+button:hover,button:focus-visible{background:#ffffff14}
+main{min-height:calc(100svh - 78px);padding-left:6vw}
+aside{width:32%;z-index:1;padding:25px 0}
+small{color:#edc58f;letter-spacing:3px;font-size:11px;text-transform:uppercase}
+h1{font:normal clamp(40px,4.6vw,78px) Georgia;margin:12px 0 24px}
+nav{flex-direction:column;align-items:stretch}
+nav button{border:0;border-bottom:1px solid #ffffff18;border-radius:0;justify-content:flex-start;gap:14px;padding:clamp(10px,1.6vh,18px) 8px;text-align:left}
+nav button:before,.pin{box-shadow:0 0 15px var(--tone);background:var(--tone)}
+nav button:before{content:"";width:9px;height:9px;border-radius:50%}
+nav button:after{content:"›";margin-left:auto;color:#8593aa}
+nav button.active{color:var(--tone);background:#ffffff08}
+section{position:relative;width:68%;height:calc(100svh - 78px);min-height:610px;background:radial-gradient(ellipse closest-side,#23496488,#17224a60 70%,transparent)}
+canvas{width:100%;height:100%;cursor:grab;touch-action:none}
+canvas:active{cursor:grabbing}
+.pin{position:absolute;transform:translate(-50%,-50%);width:14px;height:14px;padding:0;border:2px solid white;outline:1px solid var(--tone);outline-offset:4px}
+.pin:after{content:"";position:absolute;inset:-9px}
+.pin:hover,.pin.active{background:white;outline-offset:7px}
+footer{position:absolute;bottom:14px;left:0;right:0;justify-content:center;gap:8px;color:#bfcde0;font-size:14px}
+footer button,dialog button{width:40px;height:40px;padding:0;font-size:21px}
+footer span{margin-right:15px}
+dialog{background:#101c30;color:white;border:1px solid #ffffff35;border-radius:22px;padding:32px;width:min(420px,92vw);line-height:1.6}
+dialog::backdrop{background:#020612aa;backdrop-filter:blur(5px)}
+dialog button{float:right}
+h2{font:32px Georgia}
+@media(max-width:800px){
+header{height:62px}strong{font-size:16px;letter-spacing:2px}header button{font-size:13px}
+main{flex-direction:column;padding:0}aside{display:contents}
+small#label{margin-top:22px}h1{margin:6px 0}
+section{width:100%;height:60svh;min-height:420px}
+nav{order:3;width:90%;padding-bottom:30px}
+footer{font-size:12px;bottom:5px}footer span{margin-right:0}
+}
+</style>
+<header><strong>СВЕТОЗАР</strong><button id="help">Как управлять</button></header>
+<main>
+<aside><small id="label">Биодинамика</small><h1>Карта поля</h1><nav aria-label="Слои поля"></nav></aside>
+<section>
+<canvas aria-label="Вращаемая модель поля человека"></canvas>
+<footer><span>Тяните для вращения</span><button aria-label="Уменьшить">−</button><button aria-label="Увеличить">+</button><button aria-label="Сбросить вид">↺</button></footer>
+</section>
+</main>
+<dialog><form method="dialog"><button aria-label="Закрыть">×</button></form><small></small><h2></h2><p></p></dialog>
+<script>
+const layers = [
+ ['Тело','#ffe3aa','В центре модели находится фигура человека. Тема посвящена телесным ощущениям, движению и дыханию.'],
+ ['Флюид','#ffae63','Ближайшая к телу оболочка. Здесь можно исследовать образ текучести и внутреннего ритма.'],
+ ['Сортировочный слой I','#ff878c','Первый из двух уровней сортировки впечатлений. Тема посвящена тому, что привлекает наше внимание.'],
+ ['Сортировочный слой II','#ed88dc','Второй уровень сортировки. Здесь рассматриваются связи новых впечатлений с прошлым опытом.'],
+ ['Слой травм','#be9aff','Тема посвящена воспоминаниям о трудных событиях и тому, какие чувства они вызывают сегодня.'],
+ ['Психосоматический слой','#819fff','Связь эмоций и телесных ощущений. Например, как меняется дыхание в момент волнения.'],
+ ['Кармический слой','#56cbff','В этой модели так обозначена тема повторяющихся жизненных сюжетов и привычных решений.'],
+ ['Слой выживания','#56f0da','Тема безопасности, защитных реакций и поиска опоры в ситуации неопределённости.'],
+ ['Слой Высшего Я','#f4ca87','Внешняя оболочка модели посвящена личным ценностям, смыслу и ощущению целостности.']
+]
+const canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d')
+const dialog=document.querySelector('dialog')
+function show(category,title,description){
+ dialog.querySelector('small').textContent=category
+ dialog.querySelector('h2').textContent=title
+ dialog.querySelector('p').textContent=description
+ dialog.showModal()
+}
+document.querySelector('#help').onclick=()=>show('Светозар','Как управлять','Потяните модель мышью или пальцем. Выберите светящуюся точку или название в списке, чтобы открыть тему. Кнопки − и + меняют масштаб, ↺ возвращает исходный вид.')
+let selected=-1, yaw=0, pitch=0, zoom=1, drag=null
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+const shells=layers.map(([name,color,description],i)=>{
+ const item=document.createElement('button'),pin=document.createElement('button')
+ item.textContent=name
+ pin.className='pin'
+ pin.title=name
+ pin.setAttribute('aria-label',name)
+ document.querySelector('nav').append(item)
+ canvas.after(pin)
+ for(const button of [item,pin]){
+  button.style.setProperty('--tone',color)
+  button.onpointerenter=button.onfocus=()=>selected=i
+  button.onpointerleave=button.onblur=()=>selected=-1
+  button.onclick=()=>show('Слой 0'+(i+1),name,description)
+ }
+ const points=[]
+ const radius=.21+i*.062, height=.56+i*.055
+ for(let j=0;j<1200+i*180;j++){
+  const y=Math.random()*2-1, angle=Math.random()*Math.PI*2
+  const r=Math.sqrt(1-y*y)*radius*(1+.025*Math.random())
+  points.push([r*Math.cos(angle),height*y,r*Math.sin(angle)*.74])
+ }
+ return {item,pin,points,radius,height,color}
+})
+// Sample tapered body segments in three dimensions.
+const body=shells[0].points=[]
+function segment(x,y,endX,endY,a,b,count){
+ for(let j=0;j<count;j++){
+  const t=Math.random(), angle=Math.random()*Math.PI*2
+  const r=(a+(b-a)*t)*Math.sqrt(Math.random())
+  body.push([x+(endX-x)*t+r*Math.cos(angle),y+(endY-y)*t,r*Math.sin(angle)*.8])
+ }
+}
+segment(0,-.42,0,-.18,.034,.085,900)
+segment(0,-.31,0,-.08,.119,.069,1500)
+segment(0,-.08,0,.05,.069,.095,850)
+for(let j=0;j<800;j++){
+ const y=Math.random()*2-1
+ segment(0,-.47+y*.078,0,-.47+y*.078,.056*Math.sqrt(1-y*y),.045,1)
+}
+for(const side of [-1,1]){
+ segment(.11*side,-.29,.186*side,.1,.032,.016,650)
+ segment(.047*side,.025,.064*side,.29,.051,.031,850)
+ segment(.064*side,.29,.075*side,.53,.035,.017,500)
+}
+function resize(){
+ const ratio=Math.min(devicePixelRatio,2)
+ canvas.width=canvas.clientWidth*ratio
+ canvas.height=canvas.clientHeight*ratio
+ ctx.setTransform(ratio,0,0,ratio,0,0)
+}
+new ResizeObserver(resize).observe(canvas)
+const stars=Array.from({length:480},()=>[Math.random(),Math.random(),Math.random()])
+let last=0, previousView
+function draw(time){
+ requestAnimationFrame(draw)
+ if(time-last<30)return
+ if(!drag&&!dialog.open&&selected<0&&!reduced)yaw+=Math.min(time-last,50)*.00015
+ last=time
+ const view=[yaw,pitch,zoom,selected,canvas.width,canvas.height].join(",")
+ if(view===previousView)return
+ previousView=view
+ const w=canvas.clientWidth,h=canvas.clientHeight
+ const scale=Math.min(w*.62,(h-75)*.47)*zoom
+ ctx.clearRect(0,0,w,h)
+ ctx.fillStyle='#cdeaff'
+ for(const [x,y,a] of stars){
+  ctx.globalAlpha=a*.55
+  ctx.fillRect(x*w,y*h,1.2,1.2)
+ }
+ const cos=Math.cos(yaw),sin=Math.sin(yaw),up=Math.sin(pitch),flat=Math.cos(pitch)
+ ctx.save()
+ ctx.translate(w/2,(h-52)/2)
+ ctx.globalCompositeOperation='lighter'
+ shells.forEach(({points,color,item,pin,radius,height},i)=>{
+  const active=selected===i
+  for(const el of [item,pin])el.classList.toggle('active',active)
+  ctx.fillStyle=ctx.strokeStyle=color
+  const width=radius*Math.hypot(cos,.74*sin)
+  if(i){
+   ctx.globalAlpha=active?.95:.34
+   ctx.beginPath()
+   ctx.ellipse(0,0,width*scale,height*scale,0,0,2*Math.PI)
+   ctx.stroke()
+  }
+  const size=active?1.9:i?1.25:1.55
+  for(const [x,y,z] of points){
+   const depth=x*sin+z*cos
+   ctx.globalAlpha=(active?.86:selected<0||!i?.48:.13)*(.74+depth*.5)
+   ctx.fillRect((x*cos-z*sin)*scale,(y*flat-depth*up)*scale,size,size)
+  }
+  const angle=[0,.24,-.58,.72,-.18,-.92,.43,-.38,.99][i]
+  const dx=i?Math.cos(angle)*width*scale*(i%2?1:-1):0
+  pin.style.left=Math.max(19,Math.min(w-19,w/2+dx))+'px'
+  pin.style.top=Math.max(19,Math.min(h-80,(h-52)/2+Math.sin(angle)*height*scale))+'px'
+ })
+ ctx.restore()
+}
+requestAnimationFrame(draw)
+canvas.onpointerdown=e=>{
+ canvas.setPointerCapture(e.pointerId)
+ drag={x:e.clientX,y:e.clientY,yaw,pitch}
+}
+canvas.onpointermove=e=>{
+ if(!drag)return
+ yaw=drag.yaw+(e.clientX-drag.x)*.01
+ pitch=Math.max(-.6,Math.min(.6,drag.pitch+(e.clientY-drag.y)*.005))
+}
+canvas.onlostpointercapture=()=>drag=null
+const [minus,plus,reset]=document.querySelectorAll('footer button')
+minus.onclick=()=>zoom=Math.max(.65,zoom-.15)
+plus.onclick=()=>zoom=Math.min(1.6,zoom+.15)
+reset.onclick=()=>{zoom=1;yaw=pitch=0}
+</script>
+</html>
